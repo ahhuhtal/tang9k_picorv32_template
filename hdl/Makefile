@@ -1,0 +1,30 @@
+# set Gowin IDE and openFPGALoader paths to where you have them.
+
+GOWIN_IDE := ~/store/gowin/IDE
+GW_LIB := $(GOWIN_IDE)/lib
+GW_SH := LD_LIBRARY_PATH=$(GW_LIB) $(GOWIN_IDE)/bin/gw_sh
+
+OPENFPGALOADER := ~/store/openFPGALoader/build/openFPGALoader
+
+
+# all source files
+SRC_FILES := src/*
+
+# all constraint files
+CONSTRAINT_FILES := constraints/*
+
+BITSTREAM_FILE := impl/pnr/bitstream.fs
+
+$(BITSTREAM_FILE): $(SRC_FILES) $(CONSTRAINT_FILES)
+	$(GW_SH) generate.tcl
+
+flash: $(BITSTREAM_FILE)
+	$(OPENFPGALOADER) -b tangnano9k -f $(BITSTREAM_FILE)
+
+sram: $(BITSTREAM_FILE)
+	$(OPENFPGALOADER) -b tangnano9k -m $(BITSTREAM_FILE)
+
+clean:
+	rm -rf impl
+
+all: $(BITSTREAM_FILE)

@@ -1,0 +1,5 @@
+hdl/impl
+*.o
+*.bin
+*.elf
+*.vcd

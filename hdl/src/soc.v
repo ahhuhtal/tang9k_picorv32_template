@@ -102,46 +102,28 @@ module soc (
 	wire spimemio_ready;
 	wire[31:0] spimemio_rdata;
 
-	wire spimemio_cfgreg_sel = mem_valid && (mem_addr == 32'h02000000);
-	wire[31:0] spimemio_cfgreg_do;
-
-    spimemio spimemio (
+    simple_spimemio spimemio(
+        .rstn(cpu_rstn),
         .clk(cpu_clk),
-        .resetn(cpu_rstn),
-
-        .valid(spimemio_sel),
-        .ready(spimemio_ready),
-        .addr(mem_addr[23:0]),
-        .rdata(spimemio_rdata),
+        .mem_valid(spimemio_sel),
+        .mem_addr(mem_addr[23:0]),
+        .mem_rdata(spimemio_rdata),
+        .mem_ready(spimemio_ready),
 
         .flash_csb(flash_csb),
         .flash_clk(flash_clk),
-
         .flash_io0_oe(flash_io0_oe),
         .flash_io1_oe(flash_io1_oe),
-        .flash_io2_oe(),
-        .flash_io3_oe(),
-
         .flash_io0_do(flash_io0_do),
         .flash_io1_do(flash_io1_do),
-        .flash_io2_do(),
-        .flash_io3_do(),
-
         .flash_io0_di(flash_io0_di),
-        .flash_io1_di(flash_io1_di),
-        .flash_io2_di(1'b0),
-        .flash_io3_di(1'b0),
-
-        .cfgreg_we(spimemio_cfgreg_sel ? mem_wstrb : 4'b0000),
-        .cfgreg_di(mem_wdata),
-        .cfgreg_do(spimemio_cfgreg_do)
+        .flash_io1_di(flash_io1_di)
     );
-
 
     // simpleuart
 
+    wire simpleuart_reg_dat_sel = mem_valid && (mem_addr == 32'h02000000);
     wire simpleuart_reg_div_sel = mem_valid && (mem_addr == 32'h02000004);
-    wire simpleuart_reg_dat_sel = mem_valid && (mem_addr == 32'h02000008);
 
     wire[31:0] simpleuart_reg_div_do;
     wire[31:0] simpleuart_reg_dat_do;
@@ -174,6 +156,7 @@ module soc (
     reg[31:0] ram_rdata;
 
     wire ram_sel = mem_valid && mem_addr >= 32'h80000000 && mem_addr < 32'h80000400;
+    wire[7:0] ram_word_addr = mem_addr[9:2];
 
     reg[31:0] ram[0:255];
 
@@ -184,12 +167,12 @@ module soc (
             ram_ready <= ram_sel;
         end
 
-        ram_rdata <= ram[mem_addr[9:2]];
+        ram_rdata <= ram[ram_word_addr];
         if (ram_sel) begin
-            if (mem_wstrb[0]) ram[mem_addr[9:2]][7:0] <= mem_wdata[7:0];
-            if (mem_wstrb[1]) ram[mem_addr[9:2]][15:8] <= mem_wdata[15:8];
-            if (mem_wstrb[2]) ram[mem_addr[9:2]][23:16] <= mem_wdata[23:16];
-            if (mem_wstrb[3]) ram[mem_addr[9:2]][31:24] <= mem_wdata[31:24];
+            if (mem_wstrb[0]) ram[ram_word_addr][7:0] <= mem_wdata[7:0];
+            if (mem_wstrb[1]) ram[ram_word_addr][15:8] <= mem_wdata[15:8];
+            if (mem_wstrb[2]) ram[ram_word_addr][23:16] <= mem_wdata[23:16];
+            if (mem_wstrb[3]) ram[ram_word_addr][31:24] <= mem_wdata[31:24];
         end
     end
 
@@ -230,7 +213,6 @@ module soc (
     assign mem_ready =
         ram_ready ||
         spimemio_ready ||
-        spimemio_cfgreg_sel ||
         simpleuart_reg_div_sel ||
         (simpleuart_reg_dat_sel && !simpleuart_reg_dat_wait) ||
         psram_ready;
@@ -238,7 +220,6 @@ module soc (
 	assign mem_rdata =
         ram_ready ? ram_rdata :
         spimemio_ready ? spimemio_rdata :
-        spimemio_cfgreg_sel ? spimemio_cfgreg_do :
         simpleuart_reg_div_sel ? simpleuart_reg_div_do :
         simpleuart_reg_dat_sel ? simpleuart_reg_dat_do :
         psram_ready ? psram_rdata :

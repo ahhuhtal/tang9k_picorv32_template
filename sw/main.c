@@ -3,17 +3,11 @@
 int printf(const char *format, ...);
 
 int putchar(int c) {
-    volatile uint32_t* uart_data = (uint32_t*)0x02000008;
+    volatile uint32_t* uart_data = (uint32_t*)0x02000000;
 
     *uart_data = (char)c;
 
     return c;
-}
-
-void set_optimal_flash_mode(void) {
-    volatile uint32_t* reg_spictrl = (uint32_t*)0x02000000;
-
-    *reg_spictrl = 0x80400000;
 }
 
 uint32_t rand_seed = 0;
@@ -29,7 +23,9 @@ uint32_t rand(void) {
 }
 
 int main() {
-    set_optimal_flash_mode();
+    putchar('!');
+    putchar('\r');
+    putchar('\n');
 
     volatile uint32_t* psram = (uint32_t*)0x90000000;
 

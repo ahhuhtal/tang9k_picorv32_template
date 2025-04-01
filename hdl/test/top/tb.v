@@ -2,7 +2,7 @@
 
 module tb();
 
-`define DEBUG
+// `define DEBUG
 
 reg rstn;
 reg clk_27;

@@ -8,10 +8,10 @@ OPENFPGALOADER := ~/store/openFPGALoader/build/openFPGALoader
 
 
 # all source files
-SRC_FILES := src/*
+SRC_FILES := $(wildcard src/*)
 
 # all constraint files
-CONSTRAINT_FILES := constraints/*
+CONSTRAINT_FILES := $(wildcard constraints/*)
 
 BITSTREAM_FILE := impl/pnr/bitstream.fs
 

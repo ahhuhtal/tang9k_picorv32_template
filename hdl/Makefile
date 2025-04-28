@@ -15,7 +15,7 @@ CONSTRAINT_FILES := $(wildcard constraints/*)
 
 BITSTREAM_FILE := impl/pnr/bitstream.fs
 
-$(BITSTREAM_FILE): $(SRC_FILES) $(CONSTRAINT_FILES)
+$(BITSTREAM_FILE): $(SRC_FILES) $(CONSTRAINT_FILES) generate.tcl
 	$(GW_SH) generate.tcl
 
 flash: $(BITSTREAM_FILE)

@@ -14,13 +14,19 @@ foreach constraint_file $constraint_files {
 
 set_option -top_module top
 set_option -output_base_name bitstream
-set_option -gen_posp 1
 set_option -bit_format txt
 set_option -use_mspi_as_gpio 1
 set_option -place_option 2
-set_option -route_option 2
+set_option -route_option 1
 set_option -retiming 1
 
-# set_option -h
+# replicate resources on high fanout nets
+set_option -replicate_resources 1
+
+# 0 for high fanout priority, 1 for high frequency priority
+set_option -clock_route_order 1
+
+
+#set_option -h
 
 run all

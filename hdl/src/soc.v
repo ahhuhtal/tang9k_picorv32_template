@@ -16,11 +16,20 @@ module soc (
 	input  flash_io0_di,
 	input  flash_io1_di,
 
+    /* LCD interface */
+    input lcd_clk,
+    output lcd_hsync,
+    output lcd_vsync,
+    output lcd_data_en,
+    output[4:0] lcd_r,
+    output[5:0] lcd_g,
+    output[4:0] lcd_b,
+
     /* PSRAM clocks and reset */
-    input psram_clk_27,
-    input psram_clk_162,
-    input psram_pll_162_locked,
+    input psram_clk,
     input psram_rstn,
+    input psram_fast_clk,
+    input psram_fast_clk_lock,
 
     /* PSRAM interface */
     output[1:0] O_psram_ck,
@@ -44,7 +53,7 @@ module soc (
     picorv32 # (
         .ENABLE_COUNTERS(1),
         .ENABLE_COUNTERS64(1),
-        .BARREL_SHIFTER(0),
+        .BARREL_SHIFTER(1),
         .TWO_CYCLE_COMPARE(0),
         .TWO_CYCLE_ALU(0),
         .COMPRESSED_ISA(0),
@@ -56,7 +65,7 @@ module soc (
         .ENABLE_IRQ(0),
         .ENABLE_IRQ_QREGS(0),
         .ENABLE_IRQ_TIMER(0),
-        .STACKADDR(32'h80000400)
+        .STACKADDR(32'h80804000)
     ) picorv32 (
         .clk(cpu_clk),
         .resetn(cpu_rstn),
@@ -96,13 +105,58 @@ module soc (
         .trace_data()
     );
 
+    /*
+     * PicoRV32 based SoC
+     *
+     * Memory map:
+     * 0x00000000 - 0x00ffffff : 6M words : SPI flash
+     * 0x02000000 - 0x02000003 : 1 word   : UART data register
+     * 0x02000004 - 0x02000007 : 1 word   : UART divisor register
+     * 0x80000000 - 0x80800000 : 2M words : PSRAM (framebuffer and general RAM)
+     * 0x80800000 - 0x80804000 : 4k words : Single cycle RAM
+     */
+
+    // video
+
+    wire pixels_wr_clk;
+    wire pixels_wr_req;
+    wire pixels_wr_en;
+    wire pixel_is_first;
+    wire[15:0] pixel0_data;
+    wire[15:0] pixel1_data;
+    wire[15:0] pixel2_data;
+    wire[15:0] pixel3_data;
+    
+    lcd_controller lcd(
+        .clk(lcd_clk),
+        .rstn(cpu_rstn),
+
+        /* Pixel data interface */
+        .pixels_wr_clk_i(pixels_wr_clk),
+        .pixels_wr_req_o(pixels_wr_req),
+        .pixels_wr_en_i(pixels_wr_en),
+        .pixel_is_first_i(pixel_is_first),
+        .pixel0_data_i(pixel0_data),
+        .pixel1_data_i(pixel1_data),
+        .pixel2_data_i(pixel2_data),
+        .pixel3_data_i(pixel3_data),
+
+        /* LCD interface */
+        .lcd_hsync(lcd_hsync),
+        .lcd_vsync(lcd_vsync),
+        .lcd_data_en(lcd_data_en),
+        .lcd_r(lcd_r),
+        .lcd_g(lcd_g),
+        .lcd_b(lcd_b)
+    );
+
     // spimemio
 
     wire spimemio_sel = mem_valid && (mem_addr < 32'h01000000);
 	wire spimemio_ready;
 	wire[31:0] spimemio_rdata;
 
-    simple_spimemio spimemio(
+    spimemio spimemio(
         .rstn(cpu_rstn),
         .clk(cpu_clk),
         .mem_valid(spimemio_sel),
@@ -130,7 +184,7 @@ module soc (
     wire simpleuart_reg_dat_wait;
 
     simpleuart #(
-        .DEFAULT_DIV(234)
+        .DEFAULT_DIV(234) // 115200 baud with 27MHz clock
     ) simpleuart(
         .clk(cpu_clk),
         .resetn(cpu_rstn),
@@ -155,10 +209,10 @@ module soc (
     reg ram_ready;
     reg[31:0] ram_rdata;
 
-    wire ram_sel = mem_valid && mem_addr >= 32'h80000000 && mem_addr < 32'h80000400;
-    wire[7:0] ram_word_addr = mem_addr[9:2];
+    wire ram_sel = mem_valid && mem_addr >= 32'h80800000 && mem_addr < 32'h80804000;
+    wire[11:0] ram_word_addr = mem_addr[13:2];
 
-    reg[31:0] ram[0:255];
+    reg[31:0] ram[0:4095];
 
     always @(posedge cpu_clk) begin
         if (!cpu_rstn) begin
@@ -181,13 +235,14 @@ module soc (
     wire psram_ready;
     wire[31:0] psram_rdata;
 
-    wire psram_sel = mem_valid && mem_addr >= 32'h90000000 && mem_addr < 32'h90800000;
+    wire psram_sel = mem_valid && mem_addr >= 32'h80000000 && mem_addr < 32'h80800000;
 
-    picorv32_psram picorv32_psram(
-        .clk_27(psram_clk_27),
-        .clk_162(psram_clk_162),
-        .pll_162_locked(psram_pll_162_locked),
+    picorv32_psram psram(
+        .clk(psram_clk),
         .rstn(psram_rstn),
+
+        .fast_clk(psram_fast_clk),
+        .fast_clk_locked(psram_fast_clk_lock),
 
         /* PicoRV32 memory interface */
         .cpu_clk(cpu_clk), // cpu clock
@@ -199,6 +254,16 @@ module soc (
         .cpu_mem_wstrb(mem_wstrb), // write data mask
         .cpu_mem_rdata(psram_rdata), // read data
 
+        /* Pixel data interface */
+        .pixels_wr_clk_o(pixels_wr_clk),
+        .pixels_wr_req_i(pixels_wr_req),
+        .pixels_wr_en_o(pixels_wr_en),
+        .pixel_is_first_o(pixel_is_first),
+        .pixel0_data_o(pixel0_data),
+        .pixel1_data_o(pixel1_data),
+        .pixel2_data_o(pixel2_data),
+        .pixel3_data_o(pixel3_data),
+
         /* PSRAM physical interface */
         .O_psram_ck(O_psram_ck),
         .O_psram_ck_n(O_psram_ck_n),
@@ -208,7 +273,7 @@ module soc (
         .O_psram_reset_n(O_psram_reset_n)
     );
 
-    // io read logic
+    // combine memory access responses
 
     assign mem_ready =
         ram_ready ||

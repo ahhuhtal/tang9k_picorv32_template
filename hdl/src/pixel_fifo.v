@@ -1,0 +1,1 @@
+../ip_generation/pixel_fifo/pixel_fifo.v

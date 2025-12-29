@@ -1,8 +1,9 @@
 module picorv32_psram(
-    input clk_27,
-    input clk_162,
-    input pll_162_locked,
+    input clk,
     input rstn,
+
+    input fast_clk,
+    input fast_clk_locked,
 
     /* PicoRV32 memory interface */
     input cpu_clk, // cpu clock
@@ -13,6 +14,16 @@ module picorv32_psram(
     input[31:0] cpu_mem_wdata, // write data
     input[3:0] cpu_mem_wstrb, // write data mask
     output[31:0] cpu_mem_rdata, // read data
+
+    /* Pixel data interface */
+    output wire pixels_wr_clk_o, // pixel write clock
+    input wire pixels_wr_req_i, // request for more pixel data
+    output wire pixels_wr_en_o, // is the pixel data valid on this cycle
+    output wire pixel_is_first_o, // is pixel0 the first pixel of the frame
+    output wire[15:0] pixel0_data_o, // RGB565 of pixel 0
+    output wire[15:0] pixel1_data_o, // RGB565 of pixel 1
+    output wire[15:0] pixel2_data_o, // RGB565 of pixel 2
+    output wire[15:0] pixel3_data_o, // RGB565 of pixel 3
 
     /* PSRAM physical interface */
     output[1:0] O_psram_ck,
@@ -68,13 +79,15 @@ localparam WCOUNT_WIDTH = $clog2(WCOUNT);
  *
  * 0 = idle
  * 1 = read burst words
- * 2 = write burst words, and clear buffer after
+ * 2 = write burst words, and clear cpu buffer after
  * 3 = wait for minimum cycle requirement to be met and go to idle
+ * 4 = read next data from video frame buffer
  */
 localparam STATE_IDLE = 0;
 localparam STATE_READ = 1;
 localparam STATE_WRITE = 2;
 localparam STATE_WAIT = 3;
+localparam STATE_READ_VFB = 4;
 
 /*
  * Memory operation types
@@ -96,6 +109,25 @@ localparam PSRAM_WORDS_WIDTH = $clog2(PSRAM_BYTES / 4);
  * due to weirdness of the PSRAM IP. See description of addr below.
  */
 localparam PSRAM_BURST_WIDTH = PSRAM_WORDS_WIDTH;
+
+
+/*
+ * Size of frame in pixels
+ */
+localparam FRAME_SIZE = 1024 * 600;
+
+/*
+ * Number of pixels per burst.
+ *
+ * Each pixel is 16 bits, i.e. 4 pixels per 64-bit word.
+ * Each burst transfers TCOUNT 64-bit words.
+ */
+localparam PCOUNT = TCOUNT * 4;
+
+/*
+ * Number of bursts per frame.
+ */
+localparam BURSTS_PER_FRAME = FRAME_SIZE / PCOUNT;
 
 
 // PSRAM IP control signals
@@ -127,8 +159,11 @@ reg[63:0] wr_data = 0;
 
 /*
  * Data mask to PSRAM IP
- * data_mask is completely messed up in the PSRAM IP w.r.t. the wr_data field.
- * Mask bits mask out the following bytes:
+ * Data_mask bit high => don't write byte, low => write byte
+ * data_mask[i] masks byte i in wr_data, i.e.
+ * data_mask[i] <=> wr_data[ (i+1)*8-1):(i*8)]
+ *
+ * Note: in older revisions of the PSRAM IP, the data_mask was completely messed up with the following ordering:
  * data_mask[0]: byte 0 = wr_data[7:0]
  * data_mask[1]: byte 2 = wr_data[23:16]
  * data_mask[2]: byte 4 = wr_data[39:32]
@@ -137,7 +172,7 @@ reg[63:0] wr_data = 0;
  * data_mask[5]: byte 3 = wr_data[31:24]
  * data_mask[6]: byte 5 = wr_data[47:40]
  * data_mask[7]: byte 7 = wr_data[63:56]
- * Also, data_mask bit high => don't write byte, low => write byte
+ * Keeping this documented in this comment, in case this bites me in the ass again.
  */
 reg[7:0] data_mask = 0;
 
@@ -148,17 +183,18 @@ wire[63:0] rd_data;
 wire rd_data_valid;
 
 // output clock from PSRAM IP
-wire clk_81;
+// all interfacing with the PSRAM IP must be done on this clock
+wire logic_clk;
 
 // calibration done signal from PSRAM IP
 wire init_calib;
 
 psram_controller psram_controller(
-    .clk(clk_27),
-    .memory_clk(clk_162),
-    .pll_lock(pll_162_locked),
+    .clk(clk),
+    .memory_clk(fast_clk),
+    .pll_lock(fast_clk_locked),
     .rst_n(rstn),
-    .clk_out(clk_81),
+    .clk_out(logic_clk),
 
     .wr_data(wr_data),
     .rd_data(rd_data),
@@ -197,7 +233,7 @@ picorv32_mem_cdc mem_cdc(
     .master_mem_wstrb(cpu_mem_wstrb),
     .master_mem_rdata(cpu_mem_rdata),
 
-    .slave_clk(clk_81),
+    .slave_clk(logic_clk),
     .slave_mem_valid(psram_mem_valid),
     .slave_mem_ready(psram_mem_ready),
     .slave_mem_addr(psram_mem_addr),
@@ -298,10 +334,11 @@ reg[7:0] psram_buffer_mask[(TCOUNT-1):0];
  * State of access to PSRAM IP interface
  * 0 = idle
  * 1 = read burst words
- * 2 = write burst words, and clear buffer after
+ * 2 = write burst words, and clear cpu side buffer after
  * 3 = wait for minimum cycle requirement to be met and go to idle
+ * 4 = read next data from video frame buffer
  */
-reg[1:0] psram_state = 0;
+reg[2:0] psram_state = 0;
 
 /*
  * Sequence number of word in burst
@@ -315,7 +352,41 @@ reg[(TCOUNT_WIDTH-1):0] psram_tcount = 0;
  */
 reg[(CCOUNT_WIDTH-1):0] psram_ccount = 0;
 
-always @(posedge clk_81 or negedge rstn) begin
+
+// Pixel data interface
+/*
+ * Frame buffer pixel read pointer.
+ */
+reg[17:0] pixel_burst_counter = 0;
+
+/*
+ * PSRAM burst address of the requested frame buffer data.
+ */
+wire[(PSRAM_BURST_WIDTH-1):0] pixel_burstaddr = {pixel_burst_counter, {{WCOUNT_WIDTH}{1'b0}}};
+
+/*
+ * Flag to indicate that pixel data is valid and is being written
+ */
+reg pixels_wr_en = 0;
+
+/* Flags to indicate whether we have the first pixel of the frame */
+reg pixel_is_first = 0;
+
+/* Pixel data values */
+reg[15:0] pixel0_data = 0;
+reg[15:0] pixel1_data = 0;
+reg[15:0] pixel2_data = 0;
+reg[15:0] pixel3_data = 0;
+
+assign pixels_wr_clk_o = logic_clk;
+assign pixels_wr_en_o = pixels_wr_en;
+assign pixel_is_first_o = pixel_is_first;
+assign pixel0_data_o = pixel0_data;
+assign pixel1_data_o = pixel1_data;
+assign pixel2_data_o = pixel2_data;
+assign pixel3_data_o = pixel3_data;
+
+always @(posedge logic_clk or negedge rstn) begin
     if (!init_calib || !rstn) begin
         psram_state <= STATE_IDLE;
         psram_tcount <= 0;
@@ -325,19 +396,17 @@ always @(posedge clk_81 or negedge rstn) begin
         psram_buffer_oper <= OPER_READ;
         psram_buffer_valid <= 0;
 
-        // issue no command to PSRAM IP
         cmd_en <= 0;
-
-        // picorv32 memory is not ready
         psram_mem_ready <= 0;
+        pixels_wr_en <= 0;
     end else begin
         cmd_en <= 0;
-
         psram_mem_ready <= 0;
+        pixels_wr_en <= 0;
 
         if (psram_mem_valid) begin
-            if (psram_state == STATE_IDLE || psram_state == STATE_WAIT) begin
-                // the PSRAM read/write state is idle or waiting for min cycle count
+            if (psram_state != STATE_READ && psram_state != STATE_WRITE) begin
+                // the PSRAM is not reading or writing CPU data
 
                 if (!psram_buffer_valid) begin
                     // the buffer is not valid
@@ -365,12 +434,14 @@ always @(posedge clk_81 or negedge rstn) begin
                     end else begin
                         // a read is requested.
 
-                        if (psram_state == STATE_IDLE) begin
+                        if (psram_state == STATE_IDLE && !pixels_wr_req_i) begin
                             // fetch valid data to the buffer.
                             addr <= psram_mem_burstaddr;
                             cmd <= 0; // read
                             cmd_en <= 1; // start
                             psram_state <= STATE_READ;
+                            psram_ccount <= 0;
+                            psram_tcount <= 0;
                         end
                     end
                 end else if ( (psram_mem_burstaddr == psram_buffer_burstaddr) &&
@@ -437,13 +508,13 @@ always @(posedge clk_81 or negedge rstn) begin
                          * The buffer is marked as invalid after the flush.
                          */
 
-                        if (psram_state == STATE_IDLE) begin
+                        if (psram_state == STATE_IDLE && !pixels_wr_req_i) begin
                             // flush the buffer to memory
                             addr <= psram_buffer_burstaddr;
                             cmd <= 1; // write
                             cmd_en <= 1; // start
                             psram_state <= STATE_WRITE;
-
+                            psram_ccount <= 0;
                             /*
                              * This cycle already writes data for tcount = 0,
                              * increment tcount for the next cycle
@@ -463,18 +534,34 @@ always @(posedge clk_81 or negedge rstn) begin
             end
         end
 
+        if (pixels_wr_req_i) begin
+            if (psram_state == STATE_IDLE) begin
+                /*
+                * Pixel data is requested and PSRAM is idle.
+                * Start frame buffer read.
+                */
+
+                addr <= pixel_burstaddr;
+                cmd <= 0; // read
+                cmd_en <= 1; // start
+                psram_state <= STATE_READ_VFB;
+                psram_ccount <= 0;
+                psram_tcount <= 0;
+            end
+        end
+
         /*
          * Do wr_data filling unconditionally, in order to have the data in wr_data
          * already for the 0th cycle of the transfer (i.e. the cycle that sets cmd_en=1).
          */
         wr_data <= psram_buffer_data[psram_tcount];
         data_mask <= {~psram_buffer_mask[psram_tcount][7],
-                      ~psram_buffer_mask[psram_tcount][5],
-                      ~psram_buffer_mask[psram_tcount][3],
-                      ~psram_buffer_mask[psram_tcount][1],
                       ~psram_buffer_mask[psram_tcount][6],
+                      ~psram_buffer_mask[psram_tcount][5],
                       ~psram_buffer_mask[psram_tcount][4],
+                      ~psram_buffer_mask[psram_tcount][3],
                       ~psram_buffer_mask[psram_tcount][2],
+                      ~psram_buffer_mask[psram_tcount][1],
                       ~psram_buffer_mask[psram_tcount][0]};
 
         if (psram_state != STATE_IDLE) begin
@@ -520,6 +607,43 @@ always @(posedge clk_81 or negedge rstn) begin
                     psram_buffer_valid <= 0;
 
                     psram_tcount <= 0;
+                end
+            end
+
+            if (psram_state == STATE_READ_VFB) begin
+                // read video frame buffer data
+
+                if (rd_data_valid) begin
+                    psram_tcount <= psram_tcount + 1;
+
+                    // output pixel data
+                    pixel0_data <= rd_data[15:0];
+                    pixel1_data <= rd_data[31:16];
+                    pixel2_data <= rd_data[47:32];
+                    pixel3_data <= rd_data[63:48];
+
+                    if (psram_tcount == 0 && pixel_burst_counter == 0) begin
+                        pixel_is_first <= 1'b1;
+                    end else begin
+                        pixel_is_first <= 1'b0;
+                    end
+
+                    pixels_wr_en <= 1'b1;
+
+                    if (psram_tcount == TCOUNT - 1) begin
+                        // read complete.
+
+                        // increment frame buffer burst counter
+                        if (pixel_burst_counter == BURSTS_PER_FRAME - 1) begin
+                            pixel_burst_counter <= 0;
+                        end else begin
+                            pixel_burst_counter <= pixel_burst_counter + 1;
+                        end
+
+                        // go to wait state
+                        psram_state <= STATE_WAIT;
+                        psram_tcount <= 0;
+                    end
                 end
             end
 

@@ -16,6 +16,7 @@ set_option -top_module top
 set_option -output_base_name bitstream
 set_option -bit_format txt
 set_option -use_mspi_as_gpio 1
+set_option -use_sspi_as_gpio 1
 set_option -place_option 2
 set_option -route_option 1
 set_option -retiming 1

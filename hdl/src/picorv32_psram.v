@@ -51,8 +51,8 @@ localparam CCOUNT_WIDTH = $clog2(CCOUNT);
  * 64  => 16
  * 128 => 32
  *
- * The burst length configuratoin of the IP is not the number of 64-bit
- * transfers in the burst, but the number of PSRAM native 16-bit words.
+ * The burst length configuration of the IP is not the number of 64-bit
+ * transfers in the burst, but instead the number of PSRAM native 16-bit words.
  * Thus the number of 64-bit transfers is a quarter
  * of the configured IP burst length.
  */

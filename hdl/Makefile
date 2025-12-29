@@ -1,10 +1,10 @@
 # set Gowin IDE and openFPGALoader paths to where you have them.
 
-GOWIN_IDE := ~/store/gowin/IDE
+GOWIN_IDE := ~/gowin/full/IDE
 GW_LIB := $(GOWIN_IDE)/lib
-GW_SH := LD_LIBRARY_PATH=$(GW_LIB) $(GOWIN_IDE)/bin/gw_sh
+GW_SH := LD_LIBRARY_PATH=$(GW_LIB) LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libfreetype.so $(GOWIN_IDE)/bin/gw_sh
 
-OPENFPGALOADER := ~/store/openFPGALoader/build/openFPGALoader
+OPENFPGALOADER := ~/openFPGALoader/build/openFPGALoader
 
 
 # all source files

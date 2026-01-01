@@ -23,7 +23,7 @@ initial begin
 
     rstn = 1;
 
-    repeat(2048) begin
+    repeat(16384) begin
         #37 clk_27 = 1;
         #37 clk_27 = 0;
     end

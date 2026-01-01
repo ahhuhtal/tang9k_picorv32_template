@@ -73,7 +73,7 @@ wire flash_io1_do;
 wire flash_io0_di;
 wire flash_io1_di;
 
-simple_spimemio memio(
+spimemio memio(
     .clk(clk_27),
     .rstn(rstn),
 

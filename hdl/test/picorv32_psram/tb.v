@@ -4,7 +4,7 @@ module tb();
 
 reg rstn;
 reg clk_27;
-reg clk_162;
+reg psram_clk;
 reg mem_valid;
 reg[3:0] mem_wstrb;
 reg[31:0] mem_wdata;
@@ -16,7 +16,7 @@ initial begin
 end
 
 initial begin
-    clk_162 = 0;
+    psram_clk = 0;
     clk_27 = 0;
     rstn = 0;
     mem_valid = 0;
@@ -73,9 +73,9 @@ initial begin
 end
 
 initial forever begin
-    clk_162 = 0;
+    psram_clk = 0;
     #6;
-    clk_162 = 1;
+    psram_clk = 1;
     #6;
 end
 
@@ -83,9 +83,9 @@ wire mem_ready;
 wire[31:0] mem_rdata;
 
 picorv32_psram picorv32_psram(
-    .clk_27(clk_27),
-    .clk_162(clk_162),
-    .pll_162_locked(1'b1),
+    .clk(clk_27),
+    .fast_clk(psram_clk),
+    .fast_clk_locked(1'b1),
     .rstn(rstn),
 
     .cpu_clk(clk_27),

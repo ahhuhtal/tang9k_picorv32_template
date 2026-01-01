@@ -4,22 +4,22 @@
 
 static uint32_t rand_seed = 0;
 
-static void srand(const uint32_t seed) {
+static void _srand(const uint32_t seed) {
     rand_seed = seed;
 }
 
-static uint32_t rand(void) {
+static uint32_t _rand(void) {
     rand_seed = rand_seed * 1664525UL + 1013904223UL;
 
     return rand_seed;
 }
 
-int run_memory_test(void) {
+ int run_memory_test(void) {
     volatile uint32_t* psram_u32 = (volatile uint32_t*)VIDEO_MEMORY_ADDR;
     volatile uint8_t* psram_u8 = (volatile uint8_t*)VIDEO_MEMORY_ADDR;
 
     const int num_scatter = 1048576;
-    const int frames_fill = 6;
+    const int pages_fill = 6;
 
     uint32_t round = 0;
 
@@ -28,19 +28,19 @@ int run_memory_test(void) {
 
         // scatter write
         printf("Scatter: writing memory\r\n");
-        srand(round);
+        _srand(round);
         for (uint32_t i = 0; i < num_scatter; i += 1) {
-            const uint32_t index = rand() % VIDEO_MEMORY_BYTES;
-            const uint8_t value = rand();
+            const uint32_t index = _rand() % VIDEO_MEMORY_BYTES;
+            const uint8_t value = _rand();
             psram_u8[index] = value;
         }
 
         // scatter check
         printf("Scatter: checking memory\r\n");
-        srand(round);
+        _srand(round);
         for (uint32_t i = 0; i < num_scatter; i += 1) {
-            const uint32_t index = rand() % VIDEO_MEMORY_BYTES;
-            const uint8_t value = rand();
+            const uint32_t index = _rand() % VIDEO_MEMORY_BYTES;
+            const uint8_t value = _rand();
             if (psram_u8[index] != value) {
                 errors += 1;
             }
@@ -49,16 +49,16 @@ int run_memory_test(void) {
 
         // fill write
         printf("Fill: writing memory\r\n");
-        srand(round);
-        for (uint32_t i = 0; i < (VIDEO_FRAME_BYTES / 4 * frames_fill); i += 1) {
-            psram_u32[i] = rand();
+        _srand(round);
+        for (uint32_t i = 0; i < (VIDEO_PAGE_BYTES / 4 * pages_fill); i += 1) {
+            psram_u32[i] = _rand();
         }
 
         // fill check
         printf("Fill: checking memory\r\n");
-        srand(round);
-        for (uint32_t i = 0; i < (VIDEO_FRAME_BYTES / 4 * frames_fill); i += 1) {
-            uint32_t ref = rand();
+        _srand(round);
+        for (uint32_t i = 0; i < (VIDEO_PAGE_BYTES / 4 * pages_fill); i += 1) {
+            uint32_t ref = _rand();
             if (psram_u32[i] != ref) {
                 errors += 1;
             }

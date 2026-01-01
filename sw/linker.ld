@@ -1,6 +1,7 @@
 MEMORY {
-    FLASH (rx) : ORIGIN = 0x00000000, LENGTH = 0x01000000
-    RAM (!rx) : ORIGIN = 0x80000000, LENGTH = 0x00000400
+    FLASH (rx) :  ORIGIN = 0x00000000, LENGTH = 0x01000000 # 16384 kB SPI FLASH
+    VRAM (!rwx) : ORIGIN = 0x80000000, LENGTH = 0x00708000 # 6 video pages of 1024 x 600 x 16 bits (7200 kB)
+    RAM (!rwx) :  ORIGIN = 0x80708000, LENGTH = 0x000FC000 # 992 kB (excess VRAM) + 16 kB (fast RAM)
 }
 
 ENTRY(start);
@@ -40,4 +41,8 @@ SECTIONS {
         . = ALIGN(4);
         _ebss = .;
     } > RAM
+
+    .vram : {
+        *(.vram)
+    } > VRAM
 }

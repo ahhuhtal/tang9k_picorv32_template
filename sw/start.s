@@ -2,7 +2,6 @@
 .global start
 
 start:
-
     # zero bss section
     la t0, _sbss
     la t1, _ebss
@@ -26,8 +25,6 @@ data_loop:
     j data_loop
 data_done:
 
-    # call main
-
-    jal ra, main
+    call main
 1:
     j 1b

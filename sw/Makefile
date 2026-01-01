@@ -1,6 +1,6 @@
 # set toolchain prefix and openFPGALoader path according to your setup
 PREFIX := riscv64-unknown-elf
-OPENFPGALOADER := ~/store/openFPGALoader/build/openFPGALoader
+OPENFPGALOADER := ~/openFPGALoader/build/openFPGALoader
 
 ARCH := rv32im
 ABI := ilp32
@@ -11,15 +11,19 @@ OBJCOPY := $(PREFIX)-objcopy
 OBJDUMP := $(PREFIX)-objdump
 SIZE := $(PREFIX)-size
 
-CFLAGS := -march=$(ARCH) -mabi=$(ABI) --specs=picolibc.specs -O3
+CFLAGS := -march=$(ARCH) -mabi=$(ABI) --specs=picolibc.specs -fno-builtin-printf -O3
 ASFLAGS := -march=$(ARCH) -mabi=$(ABI)
 
-OBJS := start.o main.o printf.o
+OBJS := start.o main.o io.o memory_check.o printf.o
 
 all: main.bin main.siz
 
+io.c: io.h
+
+main.c: io.h
+
 main.elf: $(OBJS)
-	$(CC) $(CFLAGS) -Tlinker.ld -nostartfiles -o main.elf $(OBJS)
+	$(CC) $(CFLAGS) -Tlinker.ld -Wl,--gc-sections -nostartfiles -o main.elf $(OBJS)
 
 main.bin: main.elf
 	$(OBJCOPY) -O binary -j .text -j .rodata -j .data main.elf main.bin

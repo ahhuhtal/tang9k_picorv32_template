@@ -120,6 +120,7 @@ module soc (
      * 0x02000004 - 0x02000007 : 1 word   : UART divisor register
      * 0x02000010 - 0x02000013 : 1 word   : SD card data register
      * 0x02000014 - 0x02000017 : 1 word   : SD card config register
+     * 0x02000020 - 0x02000023 : 1 word   : Video page selection register
      * 0x80000000 - 0x80800000 : 2M words : PSRAM (framebuffer and general RAM)
      * 0x80800000 - 0x80804000 : 4k words : Single cycle RAM
      */
@@ -262,6 +263,19 @@ module soc (
         end
     end
 
+    // video page register
+    wire video_page_sel = mem_valid && (mem_addr == 32'h02000020);
+
+    wire[31:0] video_page_do = {29'b0, video_page};
+    reg[2:0] video_page;
+
+    always @(posedge cpu_clk) begin
+        if (!cpu_rstn) begin
+            video_page <= 3'b000;
+        end else if (video_page_sel && mem_wstrb[0]) begin
+            video_page <= mem_wdata[2:0];
+        end
+    end
 
     // psram
     wire psram_ready;
@@ -285,6 +299,8 @@ module soc (
         .cpu_mem_wdata(mem_wdata), // write data
         .cpu_mem_wstrb(mem_wstrb), // write data mask
         .cpu_mem_rdata(psram_rdata), // read data
+
+        .video_page_i(video_page),
 
         /* Pixel data interface */
         .pixels_wr_clk_o(pixels_wr_clk),
@@ -314,6 +330,7 @@ module soc (
         (simpleuart_reg_dat_sel && !simpleuart_reg_dat_wait) ||
         simplesd_ctrl_sel ||
         (simplesd_data_sel && !simplesd_data_wait) ||
+        video_page_sel ||
         psram_ready;
 
 	assign mem_rdata =
@@ -323,6 +340,7 @@ module soc (
         simpleuart_reg_dat_sel ? simpleuart_reg_dat_do :
         simplesd_ctrl_sel ? simplesd_ctrl_do :
         simplesd_data_sel ? simplesd_data_do :
+        video_page_sel ? video_page_do :
         psram_ready ? psram_rdata :
         32'h00000000;
 endmodule

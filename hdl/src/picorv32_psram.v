@@ -15,6 +15,9 @@ module picorv32_psram(
     input[3:0] cpu_mem_wstrb, // write data mask
     output[31:0] cpu_mem_rdata, // read data
 
+    /* Pixel data control */
+    input wire[2:0] video_page_i, // select video page
+
     /* Pixel data interface */
     output wire pixels_wr_clk_o, // pixel write clock
     input wire pixels_wr_req_i, // request for more pixel data
@@ -355,14 +358,24 @@ reg[(CCOUNT_WIDTH-1):0] psram_ccount = 0;
 
 // Pixel data interface
 /*
+ * PSRAM burst address of the beginnig of the selected video page */
+wire[16:0] video_page_burst_count_offset =
+    (video_page_i == 0) ? (0 * BURSTS_PER_FRAME) :
+    (video_page_i == 1) ? (1 * BURSTS_PER_FRAME) :
+    (video_page_i == 2) ? (2 * BURSTS_PER_FRAME) :
+    (video_page_i == 3) ? (3 * BURSTS_PER_FRAME) :
+    (video_page_i == 4) ? (4 * BURSTS_PER_FRAME) :
+    (video_page_i == 5) ? (5 * BURSTS_PER_FRAME) : 0;
+
+/*
  * Frame buffer pixel read pointer.
  */
-reg[17:0] pixel_burst_counter = 0;
+reg[16:0] pixel_burst_counter = 0;
 
 /*
  * PSRAM burst address of the requested frame buffer data.
  */
-wire[(PSRAM_BURST_WIDTH-1):0] pixel_burstaddr = {pixel_burst_counter, {{WCOUNT_WIDTH}{1'b0}}};
+wire[(PSRAM_BURST_WIDTH-1):0] pixel_burstaddr = {pixel_burst_counter + video_page_burst_count_offset, {{WCOUNT_WIDTH}{1'b0}}};
 
 /*
  * Flag to indicate that pixel data is valid and is being written

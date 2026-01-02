@@ -109,6 +109,12 @@ module top(
         .flash_io1_do(flash_io1_do),
         .flash_io1_oe(flash_io1_oe),
 
+        /* SD card interface */
+        .sd_csb(sd_csb),
+        .sd_clk(sd_clk),
+        .sd_miso(sd_miso),
+        .sd_mosi(sd_mosi),
+
         /* LCD interface */
         .lcd_clk(lcd_clk),
         .lcd_hsync(lcd_hsync),

@@ -16,6 +16,12 @@ module soc (
 	input  flash_io0_di,
 	input  flash_io1_di,
 
+    /* SD card interface */
+    output sd_csb,
+    output sd_clk,
+    input  sd_miso,
+    output sd_mosi,
+
     /* LCD interface */
     input lcd_clk,
     output lcd_hsync,
@@ -112,6 +118,8 @@ module soc (
      * 0x00000000 - 0x00ffffff : 6M words : SPI flash
      * 0x02000000 - 0x02000003 : 1 word   : UART data register
      * 0x02000004 - 0x02000007 : 1 word   : UART divisor register
+     * 0x02000010 - 0x02000013 : 1 word   : SD card data register
+     * 0x02000014 - 0x02000017 : 1 word   : SD card config register
      * 0x80000000 - 0x80800000 : 2M words : PSRAM (framebuffer and general RAM)
      * 0x80800000 - 0x80804000 : 4k words : Single cycle RAM
      */
@@ -203,6 +211,30 @@ module soc (
         .reg_dat_wait(simpleuart_reg_dat_wait)
     );
 
+    wire simplesd_data_sel = mem_valid && (mem_addr == 32'h02000010);
+    wire simplesd_ctrl_sel = mem_valid && (mem_addr == 32'h02000014);
+
+    wire[31:0] simplesd_data_do;
+    wire[31:0] simplesd_ctrl_do;
+    wire simplesd_data_wait;
+
+    simplesd simplesd(
+        .clk_i(cpu_clk),
+        .rstn_i(cpu_rstn),
+
+        .data_we_i(simplesd_data_sel ? |mem_wstrb : 1'b0),
+        .data_di_i(mem_wdata),
+        .data_do_o(simplesd_data_do),
+        .data_wait_o(simplesd_data_wait),
+        .ctrl_we_i(simplesd_ctrl_sel ? |mem_wstrb : 1'b0),
+        .ctrl_di_i(mem_wdata),
+        .ctrl_do_o(simplesd_ctrl_do),
+
+        .sd_csb_o(sd_csb),
+        .sd_clk_o(sd_clk),
+        .sd_miso_i(sd_miso),
+        .sd_mosi_o(sd_mosi)
+    );
 
     // ram
 
@@ -280,6 +312,8 @@ module soc (
         spimemio_ready ||
         simpleuart_reg_div_sel ||
         (simpleuart_reg_dat_sel && !simpleuart_reg_dat_wait) ||
+        simplesd_ctrl_sel ||
+        (simplesd_data_sel && !simplesd_data_wait) ||
         psram_ready;
 
 	assign mem_rdata =
@@ -287,6 +321,8 @@ module soc (
         spimemio_ready ? spimemio_rdata :
         simpleuart_reg_div_sel ? simpleuart_reg_div_do :
         simpleuart_reg_dat_sel ? simpleuart_reg_dat_do :
+        simplesd_ctrl_sel ? simplesd_ctrl_do :
+        simplesd_data_sel ? simplesd_data_do :
         psram_ready ? psram_rdata :
         32'h00000000;
 endmodule

@@ -7,77 +7,62 @@
 #include "sdcomm.h"
 
 #include "memory_check.h"
-#include "tjpgd.h"
+#include "jpeg.h"
 
 struct metadata_t {
     FIL* fp; // file pointer to read from
     uint32_t page; // video page to write to
 };
 
-int outfunc(JDEC* jdec, void* bitmap, JRECT* rect) {
-    struct metadata_t* metadata = (struct metadata_t*)jdec->device;
+void outfunc(size_t block_j, size_t block_i, uint32_t colors[8][8], void *user_data) {
+    struct metadata_t* metadata = (struct metadata_t*)user_data;
 
-    uint16_t* pixdata = (uint16_t*)bitmap;
-    uint16_t w = rect->right - rect->left + 1;
-    uint16_t h = rect->bottom - rect->top + 1;
-
-    for (int y = 0; y < h; y += 1) {
-        for (int x = 0; x < w; x += 1) {
-            putpixel(metadata->page, rect->left + x, rect->top + y, *pixdata);
-            pixdata++;
+    for (int y = 0; y < 8; y += 1) {
+        for (int x = 0; x < 8; x += 1) {
+            uint16_t colors16 = ( ((colors[y][x] & 0xFF0000) >> 19) << 11) |
+                                ( ((colors[y][x] & 0x00FF00) >> 10) << 5 ) |
+                                ( ((colors[y][x] & 0x0000FF) >> 3) << 0 );
+            putpixel(metadata->page, block_j * 8 + x, block_i * 8 + y, colors16);
         }
     }
-
-    return 1;
 }
 
-size_t infunc(JDEC* jdec, uint8_t* buff, size_t ndata) {
+size_t infunc(void *buffer, size_t length, void *user_data) {
     // get file pointer from meta data
-    struct metadata_t* metadata = (struct metadata_t*)jdec->device;
+    struct metadata_t* metadata = (struct metadata_t*)user_data;
     FIL* fp = metadata->fp;
 
     FRESULT fr;
     UINT bytes_read;
 
-    if (buff) {
-        fr = f_read(fp, buff, ndata, &bytes_read);
-        if (fr != FR_OK) {
-            printf("f_read error %d\r\n", fr);
-            return 0;
-        }
-
-        return bytes_read;
-    }
-
-    // null buffer given, simply move forward in stream
-    fr = f_lseek(fp, f_tell(fp) + ndata);
+    fr = f_read(fp, buffer, length, &bytes_read);
+ 
     if (fr != FR_OK) {
-        printf("f_lseek error %d\r\n", fr);
+        printf("f_read error %d\r\n", fr);
         return 0;
     }
 
-    return ndata;
+    return bytes_read;
 }
 
 uint32_t work_pool[1024];
 
 int load_image(FIL* fp, uint32_t page) {
-    JRESULT jr;
-    JDEC jdec;
+    jpeg_state_t jpeg_state;
 
     struct metadata_t metadata;
     metadata.fp = fp;
     metadata.page = page;
 
-    jr = jd_prepare(&jdec, infunc, work_pool, sizeof(work_pool), &metadata);
-    if (jr != JDR_OK) {
-        printf("jd_prepare error: %d\r\n", jr);
+    jpeg_error_t status = open_jpeg(&jpeg_state, infunc, &metadata);
+    if (status != JPEG_SUCCESS) {
+        printf("open_jpeg error: %d\r\n", status);
         return -1;
     }
 
-    jr = jd_decomp(&jdec, outfunc, 0);
-    if (jr != JDR_OK) {
-        printf("jd_decomp error: %d\r\n", jr);
+    status = decode_jpeg(&jpeg_state, outfunc, &metadata);
+    if (status != JPEG_SUCCESS) {
+        printf("decode_jpeg error: %d\r\n", status);
         return -2;
     }
 

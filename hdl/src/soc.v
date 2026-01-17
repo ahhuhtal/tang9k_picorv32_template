@@ -239,22 +239,13 @@ module soc (
 
     // ram
 
-    reg ram_ready;
-    reg[31:0] ram_rdata;
-
     wire ram_sel = mem_valid && mem_addr >= 32'h80800000 && mem_addr < 32'h80804000;
     wire[11:0] ram_word_addr = mem_addr[13:2];
+    wire[31:0] ram_rdata = ram[ram_word_addr];
 
     reg[31:0] ram[0:4095];
 
     always @(posedge cpu_clk) begin
-        if (!cpu_rstn) begin
-            ram_ready <= 1'b0;
-        end else begin
-            ram_ready <= ram_sel;
-        end
-
-        ram_rdata <= ram[ram_word_addr];
         if (ram_sel) begin
             if (mem_wstrb[0]) ram[ram_word_addr][7:0] <= mem_wdata[7:0];
             if (mem_wstrb[1]) ram[ram_word_addr][15:8] <= mem_wdata[15:8];
@@ -324,7 +315,7 @@ module soc (
     // combine memory access responses
 
     assign mem_ready =
-        ram_ready ||
+        ram_sel ||
         spimemio_ready ||
         simpleuart_reg_div_sel ||
         (simpleuart_reg_dat_sel && !simpleuart_reg_dat_wait) ||
@@ -334,7 +325,7 @@ module soc (
         psram_ready;
 
 	assign mem_rdata =
-        ram_ready ? ram_rdata :
+        ram_sel ? ram_rdata :
         spimemio_ready ? spimemio_rdata :
         simpleuart_reg_div_sel ? simpleuart_reg_div_do :
         simpleuart_reg_dat_sel ? simpleuart_reg_dat_do :

@@ -121,6 +121,7 @@ module soc (
      * 0x02000010 - 0x02000013 : 1 word   : SD card data register
      * 0x02000014 - 0x02000017 : 1 word   : SD card config register
      * 0x02000020 - 0x02000023 : 1 word   : Video page selection register
+     * 0x02000100 - 0x0200011f : 8 words  : IDCT module
      * 0x80000000 - 0x80800000 : 2M words : PSRAM (framebuffer and general RAM)
      * 0x80800000 - 0x80804000 : 4k words : Single cycle RAM
      */
@@ -268,6 +269,21 @@ module soc (
         end
     end
 
+    // idct
+    wire idct_sel = mem_valid && (mem_addr >= 32'h02000100 && mem_addr < 32'h02000120);
+    wire [31:0] idct_rdata;
+
+    idct idct(
+        .clk(cpu_clk),
+        .rstn(cpu_rstn),
+
+        .valid(idct_sel),
+        .addr(mem_addr[3:0]),
+        .wdata(mem_wdata),
+        .wstrb(mem_wstrb),
+        .rdata(idct_rdata)
+    );
+
     // psram
     wire psram_ready;
     wire[31:0] psram_rdata;
@@ -322,6 +338,7 @@ module soc (
         simplesd_ctrl_sel ||
         (simplesd_data_sel && !simplesd_data_wait) ||
         video_page_sel ||
+        idct_sel ||
         psram_ready;
 
 	assign mem_rdata =
@@ -332,6 +349,7 @@ module soc (
         simplesd_ctrl_sel ? simplesd_ctrl_do :
         simplesd_data_sel ? simplesd_data_do :
         video_page_sel ? video_page_do :
+        idct_sel ? idct_rdata :
         psram_ready ? psram_rdata :
         32'h00000000;
 endmodule

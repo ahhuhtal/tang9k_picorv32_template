@@ -23,40 +23,38 @@ typedef struct {
     jpeg_read_fn_t read_fn;
     void *read_fn_user_data;
 
-    uint16_t width;
-    uint16_t height;
-    uint8_t num_components;
+    size_t width;
+    size_t height;
+    size_t num_components;
 
-    // quantization tables
-    uint8_t quantization_table[JPEG_MAX_QUANTIZATION_TABLE_IDS][64];
+    // quantization tables prescaled with idct prescale factors
+    uint32_t quantization_table_with_prescale[JPEG_MAX_QUANTIZATION_TABLE_IDS][64];
 
     // num_huffman_codes_by_length[table_id][table_class][code_length] = number of codes (of this length) in the table
     uint8_t num_huffman_codes_by_length[JPEG_MAX_HUFFMAN_TABLE_IDS][JPEG_NUM_HUFFMAN_TABLE_CLASSES][16];
-
-    // huffman_codes_by_length[table_id][table_class][code_length] = pointer to an array of Huffman codes of given length
-    uint16_t *huffman_codes_by_length[JPEG_MAX_HUFFMAN_TABLE_IDS][JPEG_NUM_HUFFMAN_TABLE_CLASSES][16];
-
+    // first_huffman_code_by_length[table_id][table_class][code_length] = first code of this length in the table (the rest follow sequentially)
+    uint16_t first_huffman_code_by_length[JPEG_MAX_HUFFMAN_TABLE_IDS][JPEG_NUM_HUFFMAN_TABLE_CLASSES][16];
     // huffman_values_by_length[table_id][table_class][code_length] = pointer to an array of values corresponding to each code
     uint8_t *huffman_values_by_length[JPEG_MAX_HUFFMAN_TABLE_IDS][JPEG_NUM_HUFFMAN_TABLE_CLASSES][16];
-
     // flat arrays to which the above pointers point
-    uint16_t huffman_codes[JPEG_MAX_HUFFMAN_TABLE_IDS][JPEG_NUM_HUFFMAN_TABLE_CLASSES][JPEG_MAX_HUFFMAN_CODES];
     uint8_t huffman_values[JPEG_MAX_HUFFMAN_TABLE_IDS][JPEG_NUM_HUFFMAN_TABLE_CLASSES][JPEG_MAX_HUFFMAN_CODES];
 
     // table ids for each component
-    uint8_t component_dc_huffman_table_id[JPEG_MAX_COMPONENTS];
-    uint8_t component_ac_huffman_table_id[JPEG_MAX_COMPONENTS];
-    uint8_t component_quantization_table_id[JPEG_MAX_COMPONENTS];
+    size_t component_dc_huffman_table_id[JPEG_MAX_COMPONENTS];
+    size_t component_ac_huffman_table_id[JPEG_MAX_COMPONENTS];
+    size_t component_quantization_table_id[JPEG_MAX_COMPONENTS];
 
     // has the start of scan marker been reached
     bool sos_reached;
 
     // entropy coded data bit handling
-    uint16_t working_register;
-    uint8_t bits_in_working_register;
+    uint32_t working_register;
+    size_t bits_in_working_register;
 
     uint32_t input_register;
-    uint8_t bits_in_input_register;
+    size_t bits_in_input_register;
+
+    bool restart_waiting;
 } jpeg_state_t;
 
 typedef enum {
@@ -70,5 +68,7 @@ typedef enum {
 
 jpeg_error_t open_jpeg(jpeg_state_t *state, jpeg_read_fn_t read_fn, void *user_data);
 jpeg_error_t decode_jpeg(jpeg_state_t *state, jpeg_block_output_fn_t output_pixel, void *user_data);
+void inverse_dct_1d_sw(int32_t coefficients[8]);
+void inverse_dct_1d_hw(int32_t coefficients[8]);
 
 #endif

@@ -14,7 +14,7 @@ SIZE := $(PREFIX)-size
 CFLAGS := -march=$(ARCH) -mabi=$(ABI) --specs=picolibc.specs -fno-builtin-printf -O3
 ASFLAGS := -march=$(ARCH) -mabi=$(ABI)
 
-OBJS := start.o main.o io.o sdcomm.o memory_check.o printf.o diskio.o ff.o jpeg.o jpeg_idct_basis.o
+OBJS := start.o main.o io.o sdcomm.o memory_check.o printf.o diskio.o ff.o jpeg.o
 
 all: main.bin main.siz
 

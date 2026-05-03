@@ -19,10 +19,7 @@ void outfunc(size_t block_j, size_t block_i, uint32_t colors[8][8], void *user_d
 
     for (int y = 0; y < 8; y += 1) {
         for (int x = 0; x < 8; x += 1) {
-            uint16_t colors16 = ( ((colors[y][x] & 0xFF0000) >> 19) << 11) |
-                                ( ((colors[y][x] & 0x00FF00) >> 10) << 5 ) |
-                                ( ((colors[y][x] & 0x0000FF) >> 3) << 0 );
-            putpixel(metadata->page, block_j * 8 + x, block_i * 8 + y, colors16);
+            putpixel(metadata->page, block_j * 8 + x, block_i * 8 + y, rgb888_to_rgb565(colors[y][x]));
         }
     }
 }
@@ -96,6 +93,20 @@ int init(void) {
 }
 
 int main(void) {
+    // printf("Comparing SW and HW IDCT implementations\r\n");
+
+    // int32_t coeffs1[8] = {0, 8192, 0, 0, 0, 0, 0, 0};
+    // int32_t coeffs2[8] = {0, 8192, 0, 0, 0, 0, 0, 0};
+
+    // inverse_dct_1d_hw(coeffs2);
+    // inverse_dct_1d_sw(coeffs1);
+
+    // for (int i = 0; i < 8; i += 1) {
+    //     printf("%d, %d\r\n", coeffs1[i], coeffs2[i]);
+    // }
+
+    // return 0;
+
     int status = init();
 
     DIR dj;

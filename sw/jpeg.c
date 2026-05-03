@@ -1,9 +1,10 @@
 #include <stdint.h>
-#include <stdio.h>
 #include <stdbool.h>
 #include <string.h>
 
 #include "jpeg.h"
+
+#include "io.h"
 
 #define DEBUG 1
 
@@ -70,167 +71,30 @@ const int32_t jpeg_idct_prescale[64] = {
     0.0904039183 * scale, 
 };
 
-void inverse_dct_1d_sw(int32_t coefficients[8]) {
-    // AAN as presented in Scaled AAN for Fixed-Point Multiplier-Free IDCT, P.P. Zhu et al.
-
-    // level 0 coefficients
-    int32_t c00, c01, c02, c03, c04, c05, c06, c07;
-
-    c00 = coefficients[0];
-    c01 = coefficients[4];
-    c02 = coefficients[2];
-    c03 = coefficients[6];
-    c04 = coefficients[1];
-    c05 = coefficients[5];
-    c06 = coefficients[3];
-    c07 = coefficients[7];
-
-    // level 1 coefficients
-    int32_t c10, c11, c12, c13, c14, c15, c16, c17;
-    
-    c10 = c00;
-    c11 = c01;
-    c12 = c02;
-    c13 = c03;
-    c14 = c04 + c07;
-    c15 = c05 - c06;
-    c16 = c05 + c06;
-    c17 = c04 - c07;
-
-    // level 2 coefficients
-    int32_t c20, c21, c22, c23, c24, c25, c26, c27;
-
-    c20 = c10 + c11;
-    c21 = c10 - c11;
-    c22 = c12 - c13;
-    c23 = c12 + c13;
-    c24 = -c14 + c15;
-    c25 = c14 + c15;
-    c26 = c16;
-    c27 = c17;
-
-    // level 3 coefficients
-    int32_t c30, c31, c32, c33, c34, c35, c36, c37;
-
-    c30 = c20;
-    c31 = c21;
-    c32 = c22;
-    c35 = c25;
-
-    // temporaries for computing operator C4 (following paper nomenclature)
-    int32_t x1, x2, x3, x4;
-    
-    // compute operator C4 between c23 and c33
-    x1 = c23 + (c23 / 4);
-    x2 = x1 / 4;
-    x3 = c23 - x2;
-    x4 = x1 + (x2 / 64);
-    c33 = x3 + (x4 / 64);
-
-    // compute operator C4 between c24 and c34
-    x1 = c24 + (c24 / 4);
-    x2 = x1 / 4;
-    x3 = c24 - x2;
-    x4 = x1 + (x2 / 64);
-    c34 = x3 + (x4 / 64);
-
-
-    // temporaries for computing operators T1 and T2 (following paper nomenclature)
-    int32_t g6, g7, t1, t2, t3, ta, tb, tc, td, h6, h7;
-
-    g6 = c26;
-    g7 = c27;
-
-    t1 = g6 - (g6 / 16);
-    t2 = t1 + (g6 / 8);
-    t3 = t1 + (t2 / 1024);
-    ta = (g6 / 2) - (t3 / 8);
-    tb = t3 - (t1 / 64);
-    t1 = g7 - (g7 / 16);
-    t2 = t1 + (g7 / 8);
-    t3 = t1 + (t2 / 1024); // note that there is a typo in the paper on this line
-    tc = (g7 / 2) - (t3 / 8);
-    td = t3 - (t1 / 64);
-    h6 = td - ta;
-    h7 = tb + tc;
-
-    c36 = h6;
-    c37 = h7;
-
-    // level 4 coefficients
-    int32_t c40, c41, c42, c43, c44, c45, c46, c47;
-
-    c40 = c30;
-    c41 = c31;
-    c42 = c32 - c33;
-    c43 = c33;
-    c44 = c34;
-    c45 = c35 - c37;
-    c46 = c36;
-    c47 = -c34 + c37;
-
-    // level 5 coefficients
-    int32_t c50, c51, c52, c53, c54, c55, c56, c57;
-
-    c50 = c40 + c43;
-    c51 = c41 + c42;
-    c52 = c41 - c42;
-    c53 = c40 - c43;
-    c54 = c44 + c46;
-    c55 = c45;
-    c56 = c46;
-    c57 = c47;
-
-    // level 6 coefficients
-    int32_t c60, c61, c62, c63, c64, c65, c66, c67;
-
-    c60 = c50 + c57;
-    c61 = c51 + c56;
-    c62 = c52 + c55;
-    c63 = c53 + c54;
-    c64 = c53 - c54;
-    c65 = c52 - c55;
-    c66 = c51 - c56;
-    c67 = c50 - c57;
-
-    coefficients[0] = c60;
-    coefficients[1] = c61;
-    coefficients[2] = c62;
-    coefficients[3] = c63;
-    coefficients[4] = c64;
-    coefficients[5] = c65;
-    coefficients[6] = c66;
-    coefficients[7] = c67;
-}
-
 static void inverse_dct_and_offset(int32_t coefficients[64]) {
-    // process rows
-    for (size_t i = 0; i < 8; i += 1) {
-        inverse_dct_1d_sw(coefficients + i * 8);
+    // the hardware transforms the rows and then the columns of the block
+    for (size_t i = 0; i < 64; i += 1) {
+        idct_mem[i] = coefficients[i];
     }
 
-    // process columns
-    int32_t column[8];
+    *idct_status = 1;
+    while (*idct_status != 0);
 
-    for (size_t j = 0; j < 8; j += 1) {
-        for (size_t i = 0; i < 8; i += 1) {
-            column[i] = coefficients[i * 8 + j];
+    for (size_t i = 0; i < 64; i += 1) {
+        coefficients[i] = idct_mem[i];
+    }
+
+    for (size_t i = 0; i < 64; i += 1) {
+        int32_t value = (coefficients[i] + scale / 2) / scale + 128;
+
+        if (value < 0) {
+            value = 0;
+        }
+        if (value > 255) {
+            value = 255;
         }
 
-        inverse_dct_1d_sw(column);
-
-        for (size_t i = 0; i < 8; i += 1) {
-            int32_t value = (column[i] + scale / 2) / scale + 128;
-
-            if (value < 0) {
-                value = 0;
-            }
-            if (value > 255) {
-                value = 255;
-            }
-
-            coefficients[i * 8 + j] = value;
-        }
+        coefficients[i] = value;
     }
 }
 

@@ -115,15 +115,17 @@ module soc (
      * PicoRV32 based SoC
      *
      * Memory map:
-     * 0x00000000 - 0x00ffffff : 6M words : SPI flash
-     * 0x02000000 - 0x02000003 : 1 word   : UART data register
-     * 0x02000004 - 0x02000007 : 1 word   : UART divisor register
-     * 0x02000010 - 0x02000013 : 1 word   : SD card data register
-     * 0x02000014 - 0x02000017 : 1 word   : SD card config register
-     * 0x02000020 - 0x02000023 : 1 word   : Video page selection register
-     * 0x02000100 - 0x0200011f : 8 words  : IDCT module
-     * 0x80000000 - 0x80800000 : 2M words : PSRAM (framebuffer and general RAM)
-     * 0x80800000 - 0x80804000 : 4k words : Single cycle RAM
+     * 0x00000000 - 0x00ffffff : 6M words  : SPI flash
+     * 0x02000000 - 0x02000003 : 1 word    : UART data register
+     * 0x02000004 - 0x02000007 : 1 word    : UART divisor register
+     * 0x02000010 - 0x02000013 : 1 word    : SD card data register
+     * 0x02000014 - 0x02000017 : 1 word    : SD card config register
+     * 0x02000020 - 0x02000023 : 1 word    : Video page selection register
+     * 0x02000024 - 0x02000027 : 1 word    : RGB888 to RGB565 conversion register
+     * 0x02001000 - 0x020010ff : 64 words  : IDCT module 8x8 block (row-major)
+     * 0x02001100 - 0x02001103 : 1 word    : IDCT module start (write) / busy (read) register
+     * 0x80000000 - 0x80800000 : 2M words  : PSRAM (framebuffer and general RAM)
+     * 0x80800000 - 0x80804000 : 4k words  : Single cycle RAM
      */
 
     // video
@@ -269,18 +271,48 @@ module soc (
         end
     end
 
+    // rgb888 to rgb565 conversion module
+    wire rgb_sel = mem_valid && (mem_addr == 32'h02000024);
+    reg [4:0] rgb_data_r;
+    reg [5:0] rgb_data_g;
+    reg [4:0] rgb_data_b;
+
+    wire [31:0] rgb_rdata = {
+        16'b0, rgb_data_r, rgb_data_g, rgb_data_b
+    };
+
+    always @(posedge cpu_clk) begin
+        if (!cpu_rstn) begin
+            rgb_data_r <= 0;
+            rgb_data_g <= 0;
+            rgb_data_b <= 0;
+        end else if (rgb_sel) begin
+            if (mem_wstrb[0]) begin
+                rgb_data_b <= mem_wdata[7:3];
+            end
+            if (mem_wstrb[1]) begin
+                rgb_data_g <= mem_wdata[15:10];
+            end
+            if (mem_wstrb[2]) begin
+                rgb_data_r <= mem_wdata[23:19];
+            end
+        end
+    end
+
     // idct
-    wire idct_sel = mem_valid && (mem_addr >= 32'h02000100 && mem_addr < 32'h02000120);
+    wire idct_sel = mem_valid && mem_addr >= 32'h02001000 && mem_addr < 32'h02001200;
     wire [31:0] idct_rdata;
+    wire idct_ready;
 
     idct idct(
         .clk(cpu_clk),
         .rstn(cpu_rstn),
 
         .valid(idct_sel),
-        .addr(mem_addr[3:0]),
+        .addr(mem_addr[8:2]),
         .wdata(mem_wdata),
         .wstrb(mem_wstrb),
+        .ready(idct_ready),
         .rdata(idct_rdata)
     );
 
@@ -338,7 +370,8 @@ module soc (
         simplesd_ctrl_sel ||
         (simplesd_data_sel && !simplesd_data_wait) ||
         video_page_sel ||
-        idct_sel ||
+        rgb_sel ||
+        idct_ready ||
         psram_ready;
 
 	assign mem_rdata =
@@ -349,6 +382,7 @@ module soc (
         simplesd_ctrl_sel ? simplesd_ctrl_do :
         simplesd_data_sel ? simplesd_data_do :
         video_page_sel ? video_page_do :
+        rgb_sel ? rgb_rdata :
         idct_sel ? idct_rdata :
         psram_ready ? psram_rdata :
         32'h00000000;

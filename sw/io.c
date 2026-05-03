@@ -12,6 +12,11 @@ volatile uint32_t* simplesd_ctrl = (volatile uint32_t*)SIMPLESD_CTRL_REG_ADDR;
 
 volatile uint32_t* video_page = (volatile uint32_t*)VIDEO_PAGE_REG_ADDR;
 
+volatile int32_t* idct_mem = (volatile int32_t*)IDCT_MEM_BASE_ADDR;
+volatile uint32_t* idct_status = (volatile uint32_t*)IDCT_STATUS_REG_ADDR;
+
+volatile uint32_t* rgb_convert = (volatile uint32_t*)RGB_CONVERT_REG_ADDR;
+
 /* Video memory */
 video_frame_t* video_memory = (video_frame_t*)VIDEO_MEMORY_ADDR;
 
@@ -56,4 +61,9 @@ void show_page(uint32_t page) {
     if (page < 6) {
         *video_page = page;
     }
+}
+
+uint16_t rgb888_to_rgb565(uint32_t rgb888) {
+    *rgb_convert = rgb888;
+    return (uint16_t)(*rgb_convert);
 }
